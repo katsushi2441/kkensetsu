@@ -39,6 +39,22 @@ PHP 8.1 以上と SQLite（pdo_sqlite）が使えるレンタルサーバーに�
 3. 通知：サーバーの cron で1日1回 `kkensetsu_kanri.php?cron=鍵` を呼ぶ（期限の90/60/30/14/7日前と期限切れを1通にまとめて送る。同じ知らせは2度送らない）。
 4. カレンダー：管理画面の「取り込み・通知」にある購読 URL を Google カレンダーなどに追加する。
 
+## AI に読ませる窓口（MCP）
+
+管理画面に登録した許可の期限を、Claude Code / Claude Desktop / Codex などの AI から読めます。できるのは読むことだけです（登録・変更・提出済みの記録・通知はできません）。
+
+- `kensetsu_permits` … 次の期限（更新申請・決算変更届）の近い順の一覧。何日以内か・会社名などで絞る
+- `kensetsu_permit` … 1件の中身（期限の一覧・連絡先・メモ・提出済みの記録）
+
+1. サーバー：`kkensetsu_config.php` の `api_token` に32字以上の合言葉を入れる（`php -r "echo bin2hex(random_bytes(32));"`）。空なら窓口は閉じていて 404 を返します。
+2. 手元の PC：`kkensetsu_mcp.php`（1ファイル・PHP の curl だけ使う）を置いて登録する。
+
+```
+claude mcp add kkensetsu -e KK_URL=https://example.co.jp/kkensetsu/kkensetsu_kanri.php -e KK_TOKEN=（合言葉） -- php /path/to/kkensetsu_mcp.php
+```
+
+呼び出しは `kkensetsu_data/api_log.jsonl` に残ります（日時・AI の名前・件数だけ）。合言葉の違う呼び出しは 0.3 秒待たせて 401 を返します。
+
 ## データの更新
 
 - 国民の祝日：内閣府の `syukujitsu.csv` が翌年分を公表したら、`kkensetsu.php` の `HOLIDAYS` と `HOLIDAYS_UNTIL`、`kkensetsu_kanri.php` の `HOLIDAYS` に足す（それより先は土日と年末年始だけで判定する）

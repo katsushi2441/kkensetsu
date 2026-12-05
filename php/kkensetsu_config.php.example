@@ -7,5 +7,6 @@ return [
     'mail_from'   => 'noreply@example.com',      // 送信元（サーバーから送れるアドレス）
     'notify_days' => [90, 60, 30, 14, 7],        // 期限の何日前に知らせるか
     'cron_key'    => 'ここにランダムな文字列',    // cron から ?cron=この文字列 を1日1回呼ぶ
+    'api_token'   => '',                          // AI の窓口（kkensetsu_mcp.php）の合言葉。32字以上（php -r "echo bin2hex(random_bytes(32));"）。空なら窓口は閉じている
     'public_url'  => 'https://example.com/kkensetsu/kkensetsu_kanri.php',
 ];

@@ -191,6 +191,45 @@ if (isset($_GET['cron'])) {
     echo ($ok ? "sent " : "send failed ") . count($lines) . "\n"; exit;
 }
 
+// ---------------- 入口：AI に読ませる窓口（MCP・読むだけ・合言葉で守る） ----------------
+// 手元の kkensetsu_mcp.php（stdio の MCP サーバー）から POST ?api=mcp {cmd,args,agent}・ヘッダ X-KK-Token で呼ぶ。
+// kkensetsu_config.php の api_token（32字以上）が無ければ閉じている（404）。できるのは期限の一覧（permits）と1件の中身（permit）を読むことだけで、
+// 登録・変更・提出済みの記録・通知をする口は無い（それは人が画面で行う）。呼び出しは kkensetsu_data/api_log.jsonl に残す（日時・AI の名前・cmd・件数）。
+if (($_GET['api'] ?? '') === 'mcp') {
+    $out = function (int $code, $data): void { http_response_code($code); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store');
+        echo json_encode($code === 200 ? ['ok' => true, 'result' => $data] : ['ok' => false, 'error' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); exit; };
+    $tok = (string)cfg('api_token');
+    if (strlen($tok) < 32) { $out(404, 'not found'); }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') { $out(405, 'POST で呼んでください'); }
+    $sent = (string)($_SERVER['HTTP_X_KK_TOKEN'] ?? '');
+    if ($sent === '' || !hash_equals($tok, $sent)) { usleep(300000); $out(401, 'トークンが違います'); }
+    $raw = (string)file_get_contents('php://input');
+    $in = strlen($raw) <= 20000 ? json_decode($raw, true) : null;
+    if (!is_array($in) || !is_string($in['cmd'] ?? null)) { $out(400, '{"cmd":…,"args":{…}} の JSON で送ってください'); }
+    $cmd = $in['cmd']; $a = is_array($in['args'] ?? null) ? $in['args'] : [];
+    if (!in_array($cmd, ['permits', 'permit'], true)) { $out(400, '使えるのは permits・permit です'); }
+    $view = fn(array $r) => ['id' => (int)$r['id'], 'company' => $r['company'], 'permit_no' => $r['permit_no'], 'authority' => $r['authority'], 'kind' => $r['kind'], 'gyoshu' => $r['gyoshu'],
+        'permit_date' => $r['permit_date'], 'expiry' => $r['c']['exp'], 'apply_by' => $r['c']['renewed'] ? null : $r['c']['apply_by'], 'renewed' => $r['c']['renewed'], 'expired' => $r['c']['expired'],
+        'kessan_month' => $r['kessan_month'] ? (int)$r['kessan_month'] : null, 'next_kessan_due' => $r['c']['kessan']['due'] ?? null,
+        'next' => $r['c']['next'] ? ['what' => $r['c']['next']['label'], 'date' => $r['c']['next']['date'], 'days_left' => $r['c']['next']['left']] : null];
+    $rows = all_rows();
+    if ($cmd === 'permits') {
+        $soon = max(0, (int)($a['within_days'] ?? 0)); $q = (string)($a['keyword'] ?? '');
+        if ($soon) { $rows = array_values(array_filter($rows, fn($r) => $r['c']['next'] && $r['c']['next']['left'] <= $soon)); }
+        if ($q !== '') { $rows = array_values(array_filter($rows, fn($r) => mb_stripos($r['company'] . $r['permit_no'] . $r['gyoshu'] . $r['memo'], $q) !== false)); }
+        $res = ['today' => date('Y-m-d'), 'office' => cfg('office'), 'count' => count($rows), 'permits' => array_map($view, array_slice($rows, 0, max(1, min((int)($a['limit'] ?? 50), 500)))),
+            'note' => '期限の近い順。days_left が負なら期限を過ぎている。更新申請の期限は満了日の30日前（休日なら直後の開庁日）、決算変更届は事業年度の終わりから4か月以内。計算は目安で、受付と必要書類は許可行政庁の手引きによる。'];
+    } else {
+        $f = array_values(array_filter($rows, fn($r) => (int)$r['id'] === (int)($a['id'] ?? 0)));
+        if (!$f) { $out(404, 'その番号の許可はありません（permits の id）'); }
+        $res = $view($f[0]) + ['contact' => $f[0]['contact'], 'memo' => $f[0]['memo'], 'renewed_at' => $f[0]['renewed_at'], 'kessan_done_end' => $f[0]['kessan_done_end'],
+            'items' => array_map(fn($it) => ['what' => $it['label'], 'date' => $it['date'], 'days_left' => $it['left']], $f[0]['c']['items'])];
+    }
+    @file_put_contents(dirname((string)cfg('db')) . '/api_log.jsonl', json_encode(['at' => date('c'), 'agent' => mb_substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string)($in['agent'] ?? '')), 0, 60),
+        'cmd' => $cmd, 'n' => $cmd === 'permits' ? count($res['permits']) : 1], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX);
+    $out(200, $res);
+}
+
 // ---------------- ログイン ----------------
 session_name('kkensetsu');
 session_start();
