@@ -231,18 +231,20 @@ if (($_GET['api'] ?? '') === 'mcp') {
 }
 
 // ---------------- ログイン ----------------
-session_name('kkensetsu');
+session_name('kkensetsu_' . substr(hash('sha256', __DIR__), 0, 12));
 session_start();
+// ログインの印は、置いたフォルダと合言葉から作る（同じホストに複数置いても混ざらない・合言葉を変えると入り直し）
+function login_fp(): string { return hash('sha256', __DIR__ . "\0" . (string)cfg('password')); }
 if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(16)); }
 function csrf_ok(): bool { return hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? '')); }
 $need_login = !cfg('demo');
 if ($need_login && (string)cfg('password') === '') { http_response_code(503); exit('kkensetsu_config.php に password を設定してください。'); }
 if (isset($_GET['logout'])) { $_SESSION = []; session_destroy(); header('Location: ' . self_url()); exit; }
-if ($need_login && empty($_SESSION['in'])) {
+if ($need_login && !(isset($_SESSION['in']) && hash_equals(login_fp(), (string)$_SESSION['in']))) {
     $err = '';
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pw'])) {
         usleep(400000);
-        if (hash_equals((string)cfg('password'), (string)$_POST['pw'])) { session_regenerate_id(true); $_SESSION['in'] = 1; header('Location: ' . self_url()); exit; }
+        if (hash_equals((string)cfg('password'), (string)$_POST['pw'])) { session_regenerate_id(true); $_SESSION['in'] = login_fp(); header('Location: ' . self_url()); exit; }
         $err = '合言葉が違います。';
     }
     page('ログイン', '<div class="panel" style="max-width:420px;margin:40px auto"><h1>' . h(cfg('office')) . '</h1><form method="post"><label for="pw">合言葉</label><input id="pw" name="pw" type="password" autocomplete="current-password" required style="width:100%"><p><button class="btn">入る</button></p>' . ($err ? '<p class="ng">' . h($err) . '</p>' : '') . '</form></div>', false);
